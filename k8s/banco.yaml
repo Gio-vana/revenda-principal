@@ -1,0 +1,89 @@
+# PostgreSQL exclusivo do software principal. O serviço de vendas usa outro banco, em outro pod.
+# A senha vem do Secret revenda-principal-segredos, criado pelo pipeline de deploy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-principal
+  namespace: revenda
+spec:
+  selector:
+    app: postgres-principal
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-principal
+  namespace: revenda
+spec:
+  serviceName: postgres-principal
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-principal
+  template:
+    metadata:
+      labels:
+        app: postgres-principal
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: principal
+            - name: POSTGRES_USER
+              value: principal
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: revenda-principal-segredos
+                  key: DB_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: dados
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "principal", "-d", "principal"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "principal", "-d", "principal"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: dados
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+---
+# Só o software principal acessa este banco
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-principal-somente-principal
+  namespace: revenda
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres-principal
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: revenda-principal
+      ports:
+        - port: 5432

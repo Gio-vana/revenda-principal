@@ -1,0 +1,68 @@
+# API Gateway (Kong em modo DB-less): único ponto de entrada público da plataforma.
+# O front-end chama um endereço só; o gateway encaminha cada rota ao serviço responsável.
+# As rotas estão em kong.yml; o ConfigMap kong-config é gerado pelo kustomization.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kong
+  namespace: revenda
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kong
+  template:
+    metadata:
+      labels:
+        app: kong
+    spec:
+      containers:
+        - name: kong
+          image: kong:3.9
+          ports:
+            - containerPort: 8000
+          env:
+            - { name: KONG_DATABASE, value: "off" }
+            - { name: KONG_DECLARATIVE_CONFIG, value: /kong/kong.yml }
+            - { name: KONG_PROXY_LISTEN, value: "0.0.0.0:8000" }
+            - { name: KONG_ADMIN_LISTEN, value: "off" }
+            - { name: KONG_STATUS_LISTEN, value: "0.0.0.0:8100" }
+            - { name: KONG_PROXY_ACCESS_LOG, value: /dev/stdout }
+            - { name: KONG_PROXY_ERROR_LOG, value: /dev/stderr }
+            - { name: KONG_NGINX_WORKER_PROCESSES, value: "1" }
+          volumeMounts:
+            - name: config
+              mountPath: /kong
+          readinessProbe:
+            httpGet:
+              path: /status/ready
+              port: 8100
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: 8100
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 160Mi }
+            limits: { memory: 384Mi }
+      volumes:
+        - name: config
+          configMap:
+            name: kong-config
+---
+# LoadBalancer do k3s (ServiceLB) publica a porta 80 do servidor
+apiVersion: v1
+kind: Service
+metadata:
+  name: kong
+  namespace: revenda
+spec:
+  type: LoadBalancer
+  selector:
+    app: kong
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8000

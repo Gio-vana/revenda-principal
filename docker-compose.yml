@@ -1,0 +1,78 @@
+# Plataforma completa para rodar localmente: os dois serviços, um banco para cada um e o API Gateway.
+# Espera o repositório revenda-vendas clonado ao lado deste (../revenda-vendas).
+# Em produção a plataforma roda no Kubernetes (pasta k8s/); este arquivo é só para desenvolvimento.
+
+x-segredos: &segredos
+  TOKEN_SERVICO: ${TOKEN_SERVICO:-token-local}
+
+services:
+  postgres-principal:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: principal
+      POSTGRES_USER: principal
+      POSTGRES_PASSWORD: ${PRINCIPAL_DB_PASSWORD:-principal-local}
+    volumes: [dados-principal:/var/lib/postgresql/data]
+    networks: [principal]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "principal"]
+      interval: 5s
+      retries: 10
+
+  postgres-vendas:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vendas
+      POSTGRES_USER: vendas
+      POSTGRES_PASSWORD: ${VENDAS_DB_PASSWORD:-vendas-local}
+    volumes: [dados-vendas:/var/lib/postgresql/data]
+    networks: [vendas]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vendas"]
+      interval: 5s
+      retries: 10
+
+  revenda-principal:
+    build: .
+    environment:
+      <<: *segredos
+      DATABASE_URL: postgresql+psycopg://principal:${PRINCIPAL_DB_PASSWORD:-principal-local}@postgres-principal:5432/principal
+      VENDAS_URL: http://revenda-vendas:8000
+      ROOT_PATH: /principal
+    depends_on:
+      postgres-principal: { condition: service_healthy }
+    networks: [principal, servicos]
+
+  revenda-vendas:
+    build: ../revenda-vendas
+    environment:
+      <<: *segredos
+      DATABASE_URL: postgresql+psycopg://vendas:${VENDAS_DB_PASSWORD:-vendas-local}@postgres-vendas:5432/vendas
+      PRINCIPAL_URL: http://revenda-principal:8000
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-webhook-local}
+      ROOT_PATH: /vendas
+    depends_on:
+      postgres-vendas: { condition: service_healthy }
+    networks: [vendas, servicos]
+
+  kong:
+    image: kong:3.9
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+    volumes: [./k8s/kong.yml:/kong/kong.yml:ro]
+    ports: ["8080:8000"]
+    depends_on: [revenda-principal, revenda-vendas]
+    networks: [servicos]
+
+# cada banco fica numa rede que só o seu serviço enxerga
+networks:
+  principal:
+  vendas:
+  servicos:
+
+volumes:
+  dados-principal:
+  dados-vendas:

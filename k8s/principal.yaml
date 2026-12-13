@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: revenda-principal-config
+  namespace: revenda
+data:
+  VENDAS_URL: http://revenda-vendas:8000
+  ROOT_PATH: /principal
+  TIMEOUT_SEGUNDOS: "3"
+  OUTBOX_INTERVALO_SEGUNDOS: "2"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: revenda-principal
+  namespace: revenda
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: revenda-principal
+  template:
+    metadata:
+      labels:
+        app: revenda-principal
+    spec:
+      containers:
+        - name: api
+          image: revenda-principal:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: revenda-principal-config
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: revenda-principal-segredos
+                  key: DB_PASSWORD
+            - name: TOKEN_SERVICO
+              valueFrom:
+                secretKeyRef:
+                  name: revenda-principal-segredos
+                  key: TOKEN_SERVICO
+            - name: DATABASE_URL
+              value: postgresql+psycopg://principal:$(DB_PASSWORD)@postgres-principal:5432/principal
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: revenda-principal
+  namespace: revenda
+spec:
+  selector:
+    app: revenda-principal
+  ports:
+    - port: 8000
+      targetPort: 8000
