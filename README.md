@@ -73,7 +73,8 @@ flowchart LR
   - aplica rate limiting por IP, com limite menor na compra;
   - limita o tamanho do payload;
   - adiciona `X-Request-ID` em cada resposta;
-  - bloqueia as rotas `/internal`.
+  - bloqueia as rotas `/internal`;
+  - nos prefixos `/principal` e `/vendas` publica só a documentação e o `/health`. A API responde pela raiz (`/api/v1/...`), então ninguém escapa do limite de compras usando o prefixo. O Swagger também chama a API pela raiz.
 - **Infraestrutura**: k3s (Kubernetes de um nó) numa EC2 t3.small da AWS.
 
 ```
