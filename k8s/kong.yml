@@ -36,12 +36,13 @@ services:
         paths: [/vendas]
         strip_path: true
 
-  # rotas internas (serviço a serviço) não são publicadas
+  # rotas internas (serviço a serviço) não são publicadas, e os prefixos /principal e /vendas servem só
+  # a documentação e o /health: a API pública responde pela raiz, onde valem os limites de requisição
   - name: bloqueio-interno
     url: http://localhost:1
     routes:
       - name: interno-bloqueado
-        paths: [/principal/internal, /vendas/internal]
+        paths: [/principal/internal, /vendas/internal, /principal/api, /vendas/api]
     plugins:
       - name: request-termination
         config: { status_code: 404, message: "Not Found" }

@@ -50,6 +50,10 @@ def create_app(config: Settings | None = None, transporte_vendas: httpx.BaseTran
         ),
         version="1.0.0",
         root_path=config.root_path,
+        # as rotas públicas são chamadas pela raiz do API Gateway (onde valem os limites de requisição);
+        # o prefixo do serviço no gateway serve só a documentação e o /health
+        servers=[{"url": "/", "description": "API Gateway"}],
+        root_path_in_servers=False,
         lifespan=lifespan,
     )
     app.state.config = config
@@ -70,7 +74,12 @@ def create_app(config: Settings | None = None, transporte_vendas: httpx.BaseTran
     def vivo() -> dict:
         return {"status": "ok"}
 
-    @app.get("/health", tags=["Saúde"], summary="Saúde do serviço e da comunicação com o serviço de vendas")
+    @app.get(
+        "/health",
+        openapi_extra={"servers": [{"url": config.root_path or "/"}]},
+        tags=["Saúde"],
+        summary="Saúde do serviço e da comunicação com o serviço de vendas",
+    )
     def health() -> dict:
         entregador: Entregador = app.state.entregador
         return {
